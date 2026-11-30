@@ -14,15 +14,16 @@ The house baseline (make.fun's two-phase 1.0.0) stops at its first solution of a
 
 - **Keeps searching.** After the first solution it keeps enumerating phase-1 solutions and tries phase 2 on each, keeping the shortest total found within a fixed node budget.
 - **Tries all three axes.** The two-phase subgroup depends on which face pair is U/D, so each cube is also solved with the R/L pair and the F/B pair as the U/D axis (by conjugating the cube with a whole-cube rotation, solving, and mapping the moves back). The shortest of the three wins.
+- **Prunes phase 1 harder.** Besides the two slice-based pruning tables, a third table over the (twist, flip) pair — built by breadth-first search over the 2187 × 2048 product at startup — gives a third admissible bound, so the phase-1 search wastes fewer nodes on dead ends and tries more phase-1 endpoints (and shorter phase-2 finishes) within the same node budget.
 - **Budgets by work, not by the clock.** The search counts nodes (20,000,000 per axis per cube), never reads the wall clock, so two executions write byte-identical answers.
 
 ## Verification (practice set, kit scorer)
 
 | | this entry | house baseline |
 |---|---|---|
-| Score | **706,888** | 564,967 |
-| Solution lengths (i001–i010) | 16, 19, 16, 20, 17, 20, 20, 19, 20, 20 | 21, 22, 22, 22, 22, 22, 22, 22, 22, 21 |
-| Wall time, whole set (local) | ~29 s | ~2 s |
+| Score | **742,238** | 564,967 |
+| Solution lengths (i001–i010) | 16, 19, 16, 15, 17, 20, 20, 19, 20, 19 | 21, 22, 22, 22, 22, 22, 22, 22, 22, 21 |
+| Wall time, whole set (local) | ~33 s | ~2 s |
 
 All 10 instances answered in format (`passed: 1`); every solution is re-verified by replaying it on the cube before it is written, and a rotated-axis solution is only accepted if the mapped-back moves solve the original cube. Two runs to different output directories produce byte-identical files (`diff -r` clean).
 

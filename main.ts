@@ -429,13 +429,45 @@ function initTables() {
     const u = (i / 2 / N_SLICE2) | 0;
     return (T.urToDf[u * 18 + m] * N_SLICE2 + T.frToBr[slice * 18 + m]) * 2 + PARITY_MOVE[parity][m];
   });
+  // Third phase-1 bound: the (twist, flip) pair ignores the slice, so its
+  // breadth-first distance is a lower bound on the moves still needed in
+  // phase 1, and it is often larger than either slice-based bound when
+  // both orientations are far from solved. Built by a specialised BFS over
+  // the 2187 x 2048 product (4.48M states) with direct array indexing.
+  {
+    // No division and no multiply in the hot loop: the queue stores twist
+    // and flip in two parallel arrays, and NF is 2048 = 2^11, so the index
+    // is a shift, not a multiply.
+    const NT = N_TWIST, NF = N_FLIP;
+    const tf = new Uint8Array(NT * NF).fill(255);
+    tf[0] = 0;
+    const qt = new Int32Array(NT * NF);
+    const qf = new Int32Array(NT * NF);
+    let head = 0, tail = 0;
+    qt[tail] = 0; qf[tail] = 0; tail++;
+    const tw = T.twist, fl = T.flip;
+    while (head < tail) {
+      const twist = qt[head];
+      const flip = qf[head];
+      head++;
+      const d = tf[(twist << 11) + flip] + 1;
+      const baseT = twist * 18, baseF = flip * 18;
+      for (let m = 0; m < 18; m++) {
+        const t2 = tw[baseT + m];
+        const f2 = fl[baseF + m];
+        const j = (t2 << 11) + f2;
+        if (tf[j] === 255) { tf[j] = d; qt[tail] = t2; qf[tail] = f2; tail++; }
+      }
+    }
+    T.twistFlip = tf;
+  }
   T.ready = true;
 }
 
 // ---------------------------------------------------------------- the search
 // Search nodes spent per instance and axis (tuned on the practice set: three
-// axes at this budget take ~29 s for the whole set locally, inside the 60 s
-// wall, and clearly beat the house baseline's 564,967 with 706,888).
+// axes at this budget take ~33 s for the whole set locally, inside the 60 s
+// wall, and clearly beat the house baseline's 564,967 with 742,238).
 // The budget is counted in nodes, never the clock, so two runs agree byte
 // for byte. The first solution is found within ~1.2M nodes, far inside it.
 const AXIS_NODES = 20000000;
@@ -459,8 +491,20 @@ function solveCube(cube) {
   let stop = false;
   let firstOnly = false;
 
-  const dist1 = (flip, twist, slice) =>
-    Math.max(T.sliceFlip[N_SLICE1 * flip + slice], T.sliceTwist[N_SLICE1 * twist + slice]);
+  // Phase-1 lower bound: the max of the two slice-based tables and the
+  // (twist, flip) table. The twistFlip lookup is skipped when the slice
+  // bounds already exceed the remaining depth, since the node is pruned
+  // either way; the value returned is identical to the plain max.
+  const dist1 = (flip, twist, slice, togo) => {
+    let d = T.sliceFlip[N_SLICE1 * flip + slice];
+    const d2 = T.sliceTwist[N_SLICE1 * twist + slice];
+    if (d2 > d) d = d2;
+    if (d <= togo) {
+      const d3 = T.twistFlip[(twist << 11) + flip];
+      if (d3 > d) d = d3;
+    }
+    return d;
+  };
   const dist2 = (urToDf, urfToDlf, frToBr, parity) =>
     Math.max(T.sliceUrToDfParity[(N_SLICE2 * urToDf + frToBr) * 2 + parity],
              T.sliceUrfToDlfParity[(N_SLICE2 * urfToDlf + frToBr) * 2 + parity]);
@@ -512,10 +556,10 @@ function solveCube(cube) {
   function phase1(depth, togo, flip, twist, slice, last) {
     if (++spent > nodes) { stop = true; return; }
     if (togo === 0) {
-      if (dist1(flip, twist, slice) === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) startPhase2(depth);
+      if (dist1(flip, twist, slice, 0) === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) startPhase2(depth);
       return;
     }
-    if (dist1(flip, twist, slice) > togo) return;
+    if (dist1(flip, twist, slice, togo) > togo) return;
     const next = NEXT1[last];
     for (let k = 0; k < next.length; k++) {
       const m = next[k];
